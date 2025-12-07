@@ -1,0 +1,5 @@
+agni-api/node_modules
+agni-api/agni.db
+agni-api/.env
+agni-agent/.env
+agni-agent/node_modules/
