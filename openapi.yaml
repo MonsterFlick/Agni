@@ -1,0 +1,112 @@
+openapi: 3.1.0
+info:
+  title: Agni Local Automation API
+  version: 1.0.0
+  description: |
+    Agni is a local AI-powered automation engine for Windows.
+    It interprets natural language, generates safe executable actions,
+    retries failures up to 3 times, and executes commands via a local agent.
+
+servers:
+  - url: http://localhost:3000
+
+paths:
+
+  /v1/commands:
+    post:
+      summary: Execute a natural language request or direct action using Agni.
+      description: |
+        This endpoint allows ChatGPT to send a natural-language command
+        (e.g., "open notepad", "play song on youtube") or a prebuilt
+        action object.  
+        Agni will plan an intent using the local AI model, convert it into 
+        a safe executable, retry up to 3 times on failure, and return the full result.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                prompt:
+                  type: string
+                  description: The natural language request for Agni to interpret.
+                action:
+                  type: object
+                  description: A direct agent action (bypassing AI planning).
+              example:
+                prompt: "open notepad and wait 2 seconds"
+      responses:
+        '200':
+          description: Execution result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  result:
+                    type: object
+                    description: Full result including attempts, intent, action, exec output.
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal error
+
+  /v1/scripts:
+    get:
+      summary: List available scripts stored in Agni_scripts folder.
+      description: Returns all available scripts that Agni can execute.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Script list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scripts:
+                    type: array
+                    items:
+                      type: string
+
+  /v1/logs:
+    get:
+      summary: Retrieve execution logs.
+      description: |
+        Returns recent logs recorded by Agni API, including actions, commands,
+        stdout/stderr, exit code, and timestamps.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: Logs returned successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  logs:
+                    type: array
+                    items:
+                      type: object
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      name: x-api-key
+      in: header

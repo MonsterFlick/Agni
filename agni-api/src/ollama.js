@@ -1,105 +1,66 @@
-const axios = require("axios");
+// ollama.js — intent-only planner with robust JSON extraction
+const axios = require('axios');
 
-// Extract first valid JSON object from text, even if surrounded by extra text
 function extractJson(text) {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1) {
-    throw new Error("no_json_found_in_ai_response");
-  }
-
+  // conservative: find first {...} and try to repair common LLM mistakes for simple intent JSON
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start === -1 || end === -1) throw new Error('no_json_found_in_ai_response');
   let jsonStr = text.slice(start, end + 1);
 
-  // 1) Fix unquoted keys: action_type: → "action_type":
-  jsonStr = jsonStr.replace(/(\w+)\s*:/g, '"$1":');
-
-  // 2) Fix single quotes → double quotes
-  jsonStr = jsonStr.replace(/'([^']*)'/g, '"$1"');
-
-  // 3) Remove smart quotes
-  jsonStr = jsonStr.replace(/[“”]/g, '"');
-
-  // 4) Fix trailing commas before } or ]
-  jsonStr = jsonStr.replace(/,\s*([}\]])/g, "$1");
-
-  // 5) *** FIX MISSING COMMAS BETWEEN PROPERTIES ***
-  // Turns:
-  //   "value"
-  //   "nextKey":
-  // INTO:
-  //   "value",
-  //   "nextKey":
-  jsonStr = jsonStr.replace(/"\s*\n\s*"/g, '",\n  "');
-
-  // 6) Also fix this variant:
-  // "value""nextKey": → "value","nextKey":
-  jsonStr = jsonStr.replace(/"\s*"\s*"/g, '","');
-
-  // 7) Clean double newlines
-  jsonStr = jsonStr.replace(/\n\s*\n/g, "\n");
-
-  jsonStr = jsonStr.trim();
+  // Minimal repairs suitable for simple intent objects (no commands included)
+  jsonStr = jsonStr
+    .replace(/[“”]/g, '"')                // smart quotes
+    .replace(/'([^']*)'/g, '"$1"')        // single -> double quotes
+    .replace(/,\s*([}\]])/g, '$1')        // trailing commas
+    .replace(/"\s*\n\s*"/g, '",\n  "')     // missing commas between properties
+    .trim();
 
   try {
     return JSON.parse(jsonStr);
   } catch (err) {
-    throw new Error(
-      "json_parse_failed_after_repair: " + err.message + "\nRAW=" + jsonStr
-    );
+    throw new Error('json_parse_failed_after_repair: ' + err.message + '\nRAW=' + jsonStr);
   }
 }
 
-
-
-async function plan(prompt, scriptsList = [], previousErrors = null, config = {}) {
+// Plan an intent from a user prompt. previousError may be null or an object with last attempt info.
+async function planIntent(prompt, previousError = null, config = {}) {
   const system = `
-You are Agni's planner. Respond ONLY with a JSON object matching this schema:
+You are Agni's intent extractor. Given a user's natural language request, respond ONLY with a JSON object (no explanatory text) using this schema:
 
 {
-  "action_type": "execute" | "execute_script" | "create_script" | "timeout_execute",
-  "lang": "cmd" | "powershell" | "vbs",
-  "command_tokens": [ "string", ... ] (optional),
+  "intent": "open_app" | "open_website" | "play_youtube" | "create_script" | "execute_script" | "unknown",
+  "target": "string (optional) - app name or short identifier",
+  "url": "string (optional) - for open_website",
+  "query": "string (optional) - search or video query for play_youtube",
   "script_name": "string (optional)",
   "script_content": "string (optional)",
-  "delay_seconds": number (optional)
+  "delay": number (optional, seconds)
 }
 
-IMPORTANT RULES:
-- DO NOT return a "command" string.
-- ALWAYS return "command_tokens" as an array of strings.
-- Each token must be a separate array element.
-- Tokens MUST NOT include quotes or escape characters.
-- For example:
-  ["Start-Process", "https://youtube.com/watch?v=abc123"]
-
-No explanation, no extra text, JSON only.
+RULES:
+- NEVER return raw commands or command syntax.
+- Use "unknown" intent if you cannot map the request.
+- If previousError is provided, use it to correct the intent (explain nothing; return corrected JSON only).
 `;
 
-
   const url = `${process.env.OLLAMA_URL}/v1/chat/completions`;
-
   const payload = {
     model: process.env.OLLAMA_MODEL,
     messages: [
-      { role: "system", content: system },
-      { role: "user", content: prompt }
+      { role: 'system', content: system },
+      { role: 'user', content: JSON.stringify({ prompt, previousError }) }
     ],
-    max_tokens: 800,
-    temperature: 0.1,
+    max_tokens: 400,
+    temperature: 0.0,
     stream: false
   };
 
   const resp = await axios.post(url, payload, { timeout: config.timeout || 15000 });
+  const text = resp.data?.choices?.[0]?.message?.content || resp.data?.choices?.[0]?.text || '';
 
-  const text =
-    resp.data?.choices?.[0]?.message?.content?.trim() ||
-    resp.data?.choices?.[0]?.text ||
-    "";
-
-  if (!text) throw new Error("empty_ai_response");
-
-  // This fixes your error
+  if (!text) throw new Error('empty_ai_response');
   return extractJson(text);
 }
 
-module.exports = { plan };
+module.exports = { planIntent };

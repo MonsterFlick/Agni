@@ -231,3 +231,7 @@ Use this as your GitHub project tagline:
 
 > **Agni is a local AI-powered automation assistant for Windows that converts natural language into safe, executable actions. Fully offline, secure, and scriptable.**
 
+
+
+
+powershell -ExecutionPolicy Bypass -File C:\Agni\start-agni.ps1
